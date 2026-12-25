@@ -1,69 +1,45 @@
-import axios from 'axios';
 import middleware from './_common/middleware.js';
+import { httpGet, isBotCheck, BOT_CHECK_ERROR } from './_common/http.js';
+import { parseTarget } from './_common/parse-target.js';
+import { upstreamError } from './_common/upstream.js';
 
+const FIELDS = ['user-agent', 'allow', 'disallow', 'crawl-delay', 'sitemap', 'content-signal'];
+
+// Extract the known "Field: value" rules from a robots.txt body, minus comments
 const parseRobotsTxt = (content) => {
-  const lines = content.split('\n');
   const rules = [];
-
-  lines.forEach(line => {
-    line = line.trim();  // This removes trailing and leading whitespaces
-
-    let match = line.match(/^(Allow|Disallow):\s*(\S*)$/i);
-    if (match) {
-      const rule = {
-        lbl: match[1],
-        val: match[2],
-      };
-      
-      rules.push(rule);
-    } else {
-      match = line.match(/^(User-agent):\s*(\S*)$/i);
-      if (match) {
-        const rule = {
-          lbl: match[1],
-          val: match[2],
-        };
-        
-        rules.push(rule);
-      }
+  for (const line of content.split('\n')) {
+    const [field, ...value] = line.split('#')[0].split(':');
+    if (FIELDS.includes(field.trim().toLowerCase())) {
+      rules.push({ lbl: field.trim(), val: value.join(':').trim() });
     }
-  });
-  return { robots: rules };
-}
-
-const robotsHandler = async function(url) {
-  let parsedURL;
-  try {
-    parsedURL = new URL(url);
-  } catch (error) {
-    return {
-      statusCode: 400,
-      body: JSON.stringify({ error: 'Invalid url query parameter' }),
-    };
   }
+  return rules;
+};
 
-  const robotsURL = `${parsedURL.protocol}//${parsedURL.hostname}/robots.txt`;
+// True if the site serves an llms.txt, which starts with a markdown heading
+const hasLlmsTxt = (origin) =>
+  httpGet(`${origin}/llms.txt`, { timeout: 5000 }).then(
+    (res) => /^\s*#/.test(String(res.data)),
+    () => false,
+  );
 
+const robotsHandler = async (url) => {
+  const { protocol, hostname } = parseTarget(url);
+  const origin = `${protocol}//${hostname.includes(':') ? `[${hostname}]` : hostname}`;
   try {
-    const response = await axios.get(robotsURL);
-
-    if (response.status === 200) {
-      const parsedData = parseRobotsTxt(response.data);
-      if (!parsedData.robots || parsedData.robots.length === 0) {
-        return { skipped: 'No robots.txt file present, unable to continue' };
-      }
-      return parsedData;
-    } else {
-      return {
-        statusCode: response.status,
-        body: JSON.stringify({ error: 'Failed to fetch robots.txt', statusCode: response.status }),
-      };
-    }
+    const [res, llmsTxt] = await Promise.all([httpGet(`${origin}/robots.txt`), hasLlmsTxt(origin)]);
+    const robots = parseRobotsTxt(String(res.data || ''));
+    return robots.length
+      ? { robots, llmsTxt }
+      : { skipped: 'No robots.txt rules found for this host' };
   } catch (error) {
-    return {
-      statusCode: 500,
-      body: JSON.stringify({ error: `Error fetching robots.txt: ${error.message}` }),
-    };
+    if (error.response && isBotCheck(error.response)) return BOT_CHECK_ERROR;
+    const status = error.response?.status;
+    if (status >= 400 && status < 500) {
+      return { skipped: 'No robots.txt file present on this host' };
+    }
+    return upstreamError(error, 'robots.txt fetch');
   }
 };
 

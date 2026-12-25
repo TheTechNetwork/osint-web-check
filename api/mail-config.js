@@ -1,80 +1,233 @@
-import dns from 'dns';
-import URL from 'url-parse';
+import dns from 'dns/promises';
+import crypto from 'crypto';
 import middleware from './_common/middleware.js';
+import { httpGet, APP_UA } from './_common/http.js';
+import { parseTarget, baseDomain } from './_common/parse-target.js';
 
-// TODO: Fix.
+// Query TXT, returning [] when the name has none, and throwing on lookup failures
+const safeTxt = (name) =>
+  dns
+    .resolveTxt(name)
+    .catch((error) => (['ENODATA', 'ENOTFOUND'].includes(error.code) ? [] : Promise.reject(error)));
 
-const mailConfigHandler = async (url, event, context) => {
+// Query MX, returning [] when the domain exists but has none
+const safeMx = (name) =>
+  dns.resolveMx(name).catch((error) => (error.code === 'ENODATA' ? [] : Promise.reject(error)));
+
+// Try common DKIM selectors to detect if DKIM is configured
+const DKIM_SELECTORS = [
+  'default',
+  'google',
+  'selector1',
+  'selector2',
+  'k1',
+  'k2',
+  'k3',
+  's1',
+  's2',
+  'dkim',
+  'mail',
+  'protonmail',
+  'protonmail2',
+  'protonmail3',
+  'fm1',
+  'fm2',
+  'fm3',
+  'brevo1',
+  'brevo2',
+  'hostingermail-a',
+  'hostingermail-b',
+  'hostingermail-c',
+  'x',
+  'devil',
+];
+
+// Split a "tag=value; tag=value" record into an object keyed by lowercase tag
+const parseTags = (record) =>
+  Object.fromEntries(
+    record.split(';').map((part) => {
+      const [tag, ...value] = part.split('=');
+      return [tag.trim().toLowerCase(), value.join('=').trim()];
+    }),
+  );
+
+// A DKIM key has a public key in p= (empty means revoked) and no other version tag
+const isDkimKey = (record) => {
+  const tags = parseTags(record);
+  return !!tags.p && (!tags.v || tags.v === 'DKIM1');
+};
+
+// RSA key size in bits, or null for other key types
+const keyBits = (base64) => {
   try {
-    const domain = new URL(url).hostname || new URL(url).pathname;
+    const der = Buffer.from(base64, 'base64');
+    const key = crypto.createPublicKey({ key: der, format: 'der', type: 'spki' });
+    return key.asymmetricKeyDetails.modulusLength ?? null;
+  } catch {
+    return null;
+  }
+};
 
-    // Get MX records
-    const mxRecords = await dns.resolveMx(domain);
+// Look up each selector, keeping the first live DKIM key found on it
+const findDkim = async (domain) => {
+  const checks = DKIM_SELECTORS.map(async (selector) => {
+    const records = await safeTxt(`${selector}._domainkey.${domain}`).catch(() => []);
+    const record = records.find((chunks) => isDkimKey(chunks.join('')));
+    return record && { selector, record, bits: keyBits(parseTags(record.join('')).p) };
+  });
+  return (await Promise.all(checks)).filter(Boolean);
+};
 
-    // Get TXT records
-    const txtRecords = await dns.resolveTxt(domain);
+// Keep only the records that start with the given version tag
+const withPrefix = (records, prefix) =>
+  records.filter((chunks) => chunks.join('').toLowerCase().startsWith(prefix));
 
-    // Filter for only email related TXT records (SPF, DKIM, DMARC, and certain provider verifications)
-    const emailTxtRecords = txtRecords.filter(record => {
-      const recordString = record.join('');
-      return (
-        recordString.startsWith('v=spf1') ||
-        recordString.startsWith('v=DKIM1') ||
-        recordString.startsWith('v=DMARC1') ||
-        recordString.startsWith('protonmail-verification=') ||
-        recordString.startsWith('google-site-verification=') || // Google Workspace
-        recordString.startsWith('MS=') || // Microsoft 365
-        recordString.startsWith('zoho-verification=') || // Zoho
-        recordString.startsWith('titan-verification=') || // Titan
-        recordString.includes('bluehost.com') // BlueHost
-      );
-    });
+const getSpf = async (domain) =>
+  withPrefix(await safeTxt(domain).catch(() => []), 'v=spf1')[0]?.join('') || '';
 
-    // Identify specific mail services
-    const mailServices = emailTxtRecords.map(record => {
-      const recordString = record.join('');
-      if (recordString.startsWith('protonmail-verification=')) {
-        return { provider: 'ProtonMail', value: recordString.split('=')[1] };
-      } else if (recordString.startsWith('google-site-verification=')) {
-        return { provider: 'Google Workspace', value: recordString.split('=')[1] };
-      } else if (recordString.startsWith('MS=')) {
-        return { provider: 'Microsoft 365', value: recordString.split('=')[1] };
-      } else if (recordString.startsWith('zoho-verification=')) {
-        return { provider: 'Zoho', value: recordString.split('=')[1] };
-      } else if (recordString.startsWith('titan-verification=')) {
-        return { provider: 'Titan', value: recordString.split('=')[1] };
-      } else if (recordString.includes('bluehost.com')) {
-        return { provider: 'BlueHost', value: recordString };
-      } else {
-        return null;
-      }
-    }).filter(record => record !== null);
+const LOOKUP_TERMS = ['include', 'redirect', 'a', 'mx', 'ptr', 'exists'];
 
-    // Check MX records for Yahoo
-    const yahooMx = mxRecords.filter(record => record.exchange.includes('yahoodns.net'));
-    if (yahooMx.length > 0) {
-      mailServices.push({ provider: 'Yahoo', value: yahooMx[0].exchange });
+// Count the DNS lookups an SPF record uses, following each include and redirect once
+const countSpfLookups = async (record, followed = new Set()) => {
+  let count = 0;
+  for (const term of record.toLowerCase().split(' ')) {
+    const bare = '+-~?'.includes(term[0]) ? term.slice(1) : term;
+    const name = bare.split(':')[0].split('=')[0].split('/')[0];
+    if (!LOOKUP_TERMS.includes(name)) continue;
+    count += 1;
+    const target = bare.slice(name.length + 1);
+    if (
+      (name === 'include' || name === 'redirect') &&
+      !target.includes('%') &&
+      !followed.has(target)
+    ) {
+      followed.add(target);
+      count += await countSpfLookups(await getSpf(target), followed);
     }
-    // Check MX records for Mimecast
-    const mimecastMx = mxRecords.filter(record => record.exchange.includes('mimecast.com'));
-    if (mimecastMx.length > 0) {
-      mailServices.push({ provider: 'Mimecast', value: mimecastMx[0].exchange });
+  }
+  return count;
+};
+
+// Mail providers, matched on the end of each MX hostname
+const MX_PROVIDERS = [
+  [['google.com', 'googlemail.com'], 'Google Workspace'],
+  [['outlook.com', 'microsoft.com'], 'Microsoft 365'],
+  [['protonmail.ch', 'protonme.ch'], 'ProtonMail'],
+  [['messagingengine.com'], 'Fastmail'],
+  [['zoho.com', 'zoho.eu', 'zoho.in'], 'Zoho Mail'],
+  [['yahoodns.net'], 'Yahoo Mail'],
+  [['mimecast.com'], 'Mimecast'],
+  [['pphosted.com'], 'Proofpoint'],
+  [['messagelabs.com'], 'Broadcom Email Security'],
+  [['iphmx.com'], 'Cisco Email Security'],
+  [['mailgun.org'], 'Mailgun'],
+  [['sendgrid.net'], 'SendGrid'],
+  [['fireeyecloud.com'], 'Trellix Email Security'],
+  [['barracudanetworks.com'], 'Barracuda'],
+];
+
+const detectProviders = (mxRecords) => {
+  const seen = new Set();
+  return mxRecords.reduce((out, { exchange }) => {
+    const host = exchange.toLowerCase();
+    const match = MX_PROVIDERS.find(([endings]) => endings.some((end) => host.endsWith(end)));
+    if (match && !seen.has(match[1])) {
+      seen.add(match[1]);
+      out.push({ provider: match[1], value: exchange });
+    }
+    return out;
+  }, []);
+};
+
+// Read the MTA-STS policy a domain publishes, if its DNS record says it has one
+const getMtaSts = async (domain) => {
+  const records = withPrefix(await safeTxt(`_mta-sts.${domain}`).catch(() => []), 'v=stsv1');
+  if (!records.length) return undefined;
+  const res = await httpGet(`https://mta-sts.${domain}/.well-known/mta-sts.txt`, {
+    timeout: 8000,
+    redirect: 'manual',
+    headers: { 'user-agent': APP_UA },
+  }).catch(() => null);
+  const policy = { mx: [] };
+  let version;
+  for (const line of String(res?.data ?? '').split('\n')) {
+    const [key, value] = line.split(':').map((part) => part.trim());
+    if (key === 'version') version = value;
+    if (key === 'mode') policy.mode = value;
+    if (key === 'mx') policy.mx.push(value);
+    if (key === 'max_age') policy.maxAge = Number(value);
+  }
+  // Senders ignore a policy unless there's one record and the file is well formed
+  const valid =
+    records.length === 1 &&
+    version === 'STSv1' &&
+    ['enforce', 'testing', 'none'].includes(policy.mode) &&
+    policy.maxAge >= 0;
+  return valid ? policy : { mx: [] };
+};
+
+// The MX hosts with DNSSEC-signed TLSA (type 52) records for SMTP, which DANE needs
+const findDane = async (mxRecords) => {
+  const hosts = mxRecords.map(({ exchange }) => exchange).filter(Boolean);
+  const signed = await Promise.all(
+    hosts.map((host) =>
+      httpGet('https://dns.google/resolve', {
+        params: { name: `_25._tcp.${host}`, type: 'TLSA' },
+        timeout: 5000,
+      }).then(
+        ({ data }) => data.AD === true && !!data.Answer?.some((record) => record.type === 52),
+        () => false,
+      ),
+    ),
+  );
+  return hosts.filter((_, i) => signed[i]);
+};
+
+const mailConfigHandler = async (url) => {
+  const { hostname: domain } = parseTarget(url);
+  const parent = baseDomain(domain);
+  try {
+    const [mxRecords, rootTxt, ownDmarcTxt, parentDmarcTxt, bimiTxt, tlsRptTxt, dkim, mtaSts] =
+      await Promise.all([
+        safeMx(domain),
+        safeTxt(domain),
+        safeTxt(`_dmarc.${domain}`),
+        parent === domain ? [] : safeTxt(`_dmarc.${parent}`),
+        safeTxt(`default._bimi.${domain}`),
+        safeTxt(`_smtp._tls.${domain}`).catch(() => []),
+        findDkim(domain),
+        getMtaSts(domain),
+      ]);
+    const spf = withPrefix(rootTxt, 'v=spf1');
+    const dmarc = withPrefix(ownDmarcTxt, 'v=dmarc1');
+    const parentDmarc = dmarc.length ? [] : withPrefix(parentDmarcTxt, 'v=dmarc1');
+
+    if (!mxRecords.length && !spf.length && !dmarc.length && parent !== domain) {
+      return { skipped: 'No mail server in use on this domain' };
     }
 
     return {
-        mxRecords,
-        txtRecords: emailTxtRecords,
-        mailServices,
-      };
+      mxRecords,
+      txtRecords: [
+        ...spf,
+        ...dmarc,
+        ...parentDmarc,
+        ...withPrefix(bimiTxt, 'v=bimi1'),
+        ...withPrefix(tlsRptTxt, 'v=tlsrptv1'),
+        ...dkim.map(({ record }) => record),
+      ],
+      dmarcDomain: parentDmarc.length ? parent : undefined,
+      spfLookups: spf.length === 1 ? await countSpfLookups(spf[0].join('')) : 0,
+      dkim: dkim.map(({ selector, bits }) => ({ selector, bits })),
+      mtaSts,
+      dane: await findDane(mxRecords),
+      mailServices: detectProviders(mxRecords),
+    };
   } catch (error) {
-    if (error.code === 'ENOTFOUND' || error.code === 'ENODATA') {
+    if (error.code === 'ENOTFOUND') {
       return { skipped: 'No mail server in use on this domain' };
-    } else {
-      return {
-        statusCode: 500,
-        body: { error: error.message },
-      };
     }
+    return { error: `Mail config lookup failed: ${error.message}` };
   }
 };
 

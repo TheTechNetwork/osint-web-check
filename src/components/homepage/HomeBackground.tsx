@@ -13,16 +13,19 @@ const durationVariance = 1; // Variance for randomization to append to travel in
 const delayBase = 500; // Base delay for meteor to respawn in milliseconds
 const delayVariance = 1500; // Variance for randomization to append to respawn in milliseconds
 const tailDuration = 0.25; // Duration for meteor tail to retract in seconds
-const headEasing = [0.8, 0.6, 1, 1]; // Easing for meteor head
-const tailEasing = [0.5, 0.6, 0.6, 1]; // Easing for meteor tail
+const headEasing = [0.8, 0.6, 1, 1] as const; // Easing for meteor head
+const tailEasing = [0.5, 0.6, 0.6, 1] as const; // Easing for meteor tail
 
 const MeteorContainer = styled(motion.div)`
   position: absolute;
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background-color: #9fef00;
+  background-color: var(--primary);
   top: 1px;
+  html[data-motion='reduce'] & {
+    display: none;
+  }
 `;
 
 const Tail = styled(motion.div)`
@@ -31,7 +34,7 @@ const Tail = styled(motion.div)`
   left: 1px;
   width: 2px;
   height: 80px;
-  background: linear-gradient(to bottom, transparent, #9fef00);
+  background: linear-gradient(to bottom, transparent, var(--primary));
 `;
 
 const StyledSvg = styled.svg`
@@ -40,7 +43,7 @@ const StyledSvg = styled.svg`
   inset: 0;
   height: 100%;
   width: 100%;
-  fill: rgba(100, 100, 100, 0.5);
+  fill: color-mix(in srgb, var(--text-color) 16%, transparent);
   height: 100vh;
 `;
 
@@ -58,14 +61,19 @@ const Container = styled.div`
   z-index: 1;
   top: 0;
   left: 0;
-  background: radial-gradient(circle at center top, transparent, transparent 60%, var(--background) 100%);
+  background: radial-gradient(
+    circle at center top,
+    transparent,
+    transparent 60%,
+    var(--background) 100%
+  );
 `;
 
 const generateMeteor = (id: number, gridSizeX: number, gridSizeY: number) => {
   const column = Math.floor(Math.random() * gridSizeX);
   const startRow = Math.floor(Math.random() * (gridSizeY - 12));
   const travelDistance = distanceBase + Math.floor(Math.random() * distanceVariance);
-  const duration = durationBase +  Math.floor(Math.random() * durationVariance);
+  const duration = durationBase + Math.floor(Math.random() * durationVariance);
 
   return {
     id,
@@ -81,18 +89,19 @@ const generateMeteor = (id: number, gridSizeX: number, gridSizeY: number) => {
 
 const generateInitialMeteors = (gridSizeX: number, gridSizeY: number) => {
   const seen = new Set();
-  return Array.from({ length: meteorCount }, (_, index) => generateMeteor(index, gridSizeX, gridSizeY))
-    .filter(item => !seen.has(item.column) && seen.add(item.column));
+  return Array.from({ length: meteorCount }, (_, index) =>
+    generateMeteor(index, gridSizeX, gridSizeY),
+  ).filter((item) => !seen.has(item.column) && seen.add(item.column));
 };
 
-const WebCheckHomeBackground = () => {
+const WebCheckHomeBackground = ({ opacity }: { opacity?: number }) => {
   const [gridSizeX, setGridSizeX] = useState(Math.floor(window.innerWidth / dotSpacing));
   const [gridSizeY, setGridSizeY] = useState(Math.floor(window.innerHeight / dotSpacing));
   const [meteors, setMeteors] = useState(() => generateInitialMeteors(gridSizeX, gridSizeY));
 
   const handleAnimationComplete = (id: number) => {
-    setMeteors(current =>
-      current.map(meteor => {
+    setMeteors((current) =>
+      current.map((meteor) => {
         if (meteor.id === id) {
           if (meteor.animationStage === 'traveling') {
             // Transition to retracting tail
@@ -102,15 +111,18 @@ const WebCheckHomeBackground = () => {
             return { ...meteor, animationStage: 'resetting', opacity: 0 };
           } else if (meteor.animationStage === 'resetting') {
             // Respawn the meteor after a delay
-            setTimeout(() => {
-              setMeteors(current =>
-                current.map(m => m.id === id ? generateMeteor(id, gridSizeX, gridSizeY) : m)
-              );
-            }, delayBase + Math.random() * delayVariance);
+            setTimeout(
+              () => {
+                setMeteors((current) =>
+                  current.map((m) => (m.id === id ? generateMeteor(id, gridSizeX, gridSizeY) : m)),
+                );
+              },
+              delayBase + Math.random() * delayVariance,
+            );
           }
         }
         return meteor;
-      })
+      }),
     );
   };
 
@@ -124,48 +136,56 @@ const WebCheckHomeBackground = () => {
   }, []);
 
   return (
-    <>
+    <div style={{ opacity }}>
       <Container />
       <StyledSvg>
         <defs>
-          <pattern id="dot-pattern" width={dotSpacing} height={dotSpacing} patternUnits="userSpaceOnUse">
+          <pattern
+            id="dot-pattern"
+            width={dotSpacing}
+            height={dotSpacing}
+            patternUnits="userSpaceOnUse"
+          >
             <circle cx={1} cy={1} r={2} />
           </pattern>
         </defs>
         <StyledRect fill="url(#dot-pattern)" />
       </StyledSvg>
 
-      {meteors.map(({ id, column, startRow, endRow, duration, tailVisible, animationStage, opacity }) => {
+      {meteors.map(({ id, column, startRow, endRow, duration, tailVisible, animationStage }) => {
         return (
-        <MeteorContainer
-          key={id}
-          initial={{
-            x: column * dotSpacing,
-            y: startRow * dotSpacing,
-            opacity: 1,
-          }}
-          animate={{
-            opacity: tailVisible ? 1 : 0,
-            y: animationStage === 'resetting' ? startRow * dotSpacing : endRow * dotSpacing,
-          }}
-          transition={{
-            duration: animationStage === 'resetting' ? 0 : duration,
-            ease: headEasing,
-          }}
-          onAnimationComplete={() => handleAnimationComplete(id)}
-        >
-          <Tail
-            initial={{ top: `-${tailLength}px`, height: `${tailLength}px` }}
-            animate={{ top: tailVisible ? `-${tailLength}px` : 0, height: tailVisible ? `${tailLength}px` : 0 }}
-            transition={{
-              duration: tailDuration,
-              ease: tailEasing,
+          <MeteorContainer
+            key={id}
+            initial={{
+              x: column * dotSpacing,
+              y: startRow * dotSpacing,
+              opacity: 1,
             }}
-          />
-        </MeteorContainer>
-      );
+            animate={{
+              opacity: tailVisible ? 1 : 0,
+              y: animationStage === 'resetting' ? startRow * dotSpacing : endRow * dotSpacing,
+            }}
+            transition={{
+              duration: animationStage === 'resetting' ? 0 : duration,
+              ease: headEasing,
+            }}
+            onAnimationComplete={() => handleAnimationComplete(id)}
+          >
+            <Tail
+              initial={{ top: `-${tailLength}px`, height: `${tailLength}px` }}
+              animate={{
+                top: tailVisible ? `-${tailLength}px` : 0,
+                height: tailVisible ? `${tailLength}px` : 0,
+              }}
+              transition={{
+                duration: tailDuration,
+                ease: tailEasing,
+              }}
+            />
+          </MeteorContainer>
+        );
       })}
-    </>
+    </div>
   );
 };
 
