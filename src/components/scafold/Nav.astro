@@ -1,24 +1,35 @@
 ---
-
+import Logo from '@components/molecules/Logo.astro';
 ---
 
 <nav class="navbar">
   <div class="nav-left">
     <a href="/" class="logo-link" aria-label="Home">
-      <img width="64" src="/favicon.svg" alt="Site Logo" />
+      <Logo />
       <h2 class="site-title">
         <span class="first">Web</span>
         <span class="second">Check</span>
       </h2>
     </a>
+    <slot name="tool" />
   </div>
   <div class="nav-right">
-    <a href="/check" class="nav-link">Check</a>
-    <a href="/web-check-api" class="nav-link">API</a>
-    <a href="/account" class="nav-link">Login</a>
+    <slot>
+      <a href="/check" class="nav-link">
+        Check
+      </a>
+      <a href="/checks" class="nav-link">
+        Docs
+      </a>
+      <a href="/web-check-api" class="nav-link">
+        API
+      </a>
+      <a href="/account" class="nav-link">
+        Login
+      </a>
+    </slot>
   </div>
 </nav>
-
 
 <style lang="scss">
   .navbar {
@@ -29,16 +40,18 @@
     flex-wrap: wrap;
     background-color: var(--background);
     color: var(--text-color);
-    width: 80vw;
+    width: var(--page-width);
     margin: 0 auto;
     border-radius: 2rem;
     border: 1px solid var(--primary-transparent);
-    box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 4px 30px var(--shadow-color);
     backdrop-filter: blur(5px);
     -webkit-backdrop-filter: blur(5px);
     .nav-left {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
+      gap: 0.5rem 1rem;
 
       .logo-link {
         display: flex;
@@ -46,7 +59,7 @@
         text-decoration: none;
         color: var(--text-color);
 
-        img {
+        :global(.logo) {
           width: 2rem;
           max-width: 64px;
           margin-right: 0.5rem;
@@ -76,31 +89,28 @@
         color: var(--text-color);
         margin-left: 1rem;
         padding: 0.5rem;
-        transition: background-color 0.3s;
         position: relative;
-        &:hover {
-          background-color: var(--primary-light);
-        }
         &:focus {
           outline: none;
-          background-color: var(--primary-dark);
           box-shadow: 0 0 0 3px var(--primary);
         }
-        &:after {    
+        &:after {
           background: none repeat scroll 0 0 transparent;
           bottom: 0;
-          content: "";
+          content: '';
           display: block;
           height: 2px;
           left: 50%;
           position: absolute;
           background: var(--primary);
-          transition: width 0.3s ease 0s, left 0.3s ease 0s;
+          transition:
+            width 0.3s ease 0s,
+            left 0.3s ease 0s;
           width: 0;
         }
-        &:hover:after { 
-          width: 100%; 
-          left: 0; 
+        &:hover:after {
+          width: 100%;
+          left: 0;
         }
       }
     }

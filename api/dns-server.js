@@ -1,46 +1,46 @@
-import { promises as dnsPromises, lookup } from 'dns';
-import axios from 'axios';
+import { promises as dns } from 'dns';
 import middleware from './_common/middleware.js';
+import { parseTarget } from './_common/parse-target.js';
+import { upstreamError } from './_common/upstream.js';
 
-const dnsHandler = async (url) => {
+// Resolve a nameserver hostname to its first IPv4 address
+const resolveIp = async (hostname) => {
   try {
-    const domain = url.replace(/^(?:https?:\/\/)?/i, "");
-    const addresses = await dnsPromises.resolve4(domain);
-    const results = await Promise.all(addresses.map(async (address) => {
-      const hostname = await dnsPromises.reverse(address).catch(() => null);
-      let dohDirectSupports = false;
-      try {
-        await axios.get(`https://${address}/dns-query`);
-        dohDirectSupports = true;
-      } catch (error) {
-        dohDirectSupports = false;
-      }
-      return {
-        address,
-        hostname,
-        dohDirectSupports,
-      };
-    }));
-
-    // let dohMozillaSupport = false;
-    // try {
-    //   const mozillaList = await axios.get('https://firefox.settings.services.mozilla.com/v1/buckets/security-state/collections/onecrl/records');
-    //   dohMozillaSupport = results.some(({ hostname }) => mozillaList.data.data.some(({ id }) => id.includes(hostname)));
-    // } catch (error) {
-    //   console.error(error);
-    // }
-
-    return {
-      domain,
-      dns: results,
-      // dohMozillaSupport,
-    };
-  } catch (error) {
-    throw new Error(`An error occurred while resolving DNS. ${error.message}`); // This will be caught and handled by the commonMiddleware
+    return (await dns.resolve4(hostname))[0];
+  } catch {
+    return null;
   }
 };
 
+// True if the name is a CNAME, so any NS records returned belong to its target
+const isAlias = (name) => dns.resolveCname(name).then(Boolean, () => false);
+
+// Walk up from the hostname to the nearest zone with NS records
+const findZone = async (hostname) => {
+  const labels = hostname.split('.').filter(Boolean);
+  for (let i = 0; i < labels.length - 1; i++) {
+    const zone = labels.slice(i).join('.');
+    const nameservers = await dns.resolveNs(zone).catch((error) => {
+      if (error.code !== 'ENODATA') throw error;
+    });
+    if (nameservers && !(await isAlias(zone))) return { zone, nameservers };
+  }
+  return {};
+};
+
+const dnsHandler = async (url) => {
+  const { hostname: domain } = parseTarget(url);
+  try {
+    const { zone, nameservers } = await findZone(domain);
+    if (!zone) return { skipped: `No nameservers found for ${domain}` };
+    const servers = await Promise.all(
+      nameservers.map(async (hostname) => ({ address: await resolveIp(hostname), hostname })),
+    );
+    return { domain, zone, dns: servers };
+  } catch (error) {
+    return upstreamError(error, 'DNS server lookup');
+  }
+};
 
 export const handler = middleware(dnsHandler);
 export default handler;
-

@@ -7,19 +7,17 @@
     }
   ],
   "functions": {
+    "api/trackers.js": {
+      "maxDuration": 45,
+      "includeFiles": "node_modules/@ghostery/trackerdb/dist/trackerdb.engine"
+    },
     "api/*.js": {
-      "maxDuration": 10
+      "maxDuration": 45
     }
   },
   "env": {
     "PLATFORM": "vercel",
-    "CI": "false",
-    "CHROME_PATH": "/usr/bin/chromium",
-    "NODE_VERSION": "21.x",
-    "GOOGLE_CLOUD_API_KEY": "",
-    "BUILT_WITH_API_KEY": "",
-    "REACT_APP_SHODAN_API_KEY": "",
-    "REACT_APP_WHO_API_KEY": ""
+    "CI": "false"
   },
   "build": {
     "env": {
