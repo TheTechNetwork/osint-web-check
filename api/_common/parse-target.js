@@ -1,5 +1,5 @@
 import net from 'net';
-import psl from 'psl';
+import { getDomain } from 'tldts';
 
 // Wrap bare IPv6 in brackets for URL parsing (2+ colons = IPv6)
 export const bracketIPv6 = (str) => {
@@ -31,6 +31,7 @@ export const parseTarget = (input) => {
 };
 
 // Reduce a hostname to its registrable domain, ignoring subdomains
-export const baseDomain = (host) => (net.isIP(host) ? host : psl.parse(host)?.domain || host);
+export const baseDomain = (host) =>
+  net.isIP(host) ? host : getDomain(host, { allowPrivateDomains: true }) || host;
 
 export default parseTarget;

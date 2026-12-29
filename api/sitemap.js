@@ -1,4 +1,4 @@
-import xml2js from 'xml2js';
+import { parseXml } from './_common/xml.js';
 import middleware from './_common/middleware.js';
 import { httpGet } from './_common/http.js';
 import { upstreamError } from './_common/upstream.js';
@@ -24,7 +24,7 @@ const toOrigin = (url) => {
 // Fetch and parse XML in lenient mode so minor well-formedness errors do not abort
 const fetchSitemap = async (sitemapUrl) => {
   const res = await httpGet(sitemapUrl, { timeout: TIMEOUT, headers: HEADERS });
-  return new xml2js.Parser({ strict: false, normalizeTags: true }).parseStringPromise(res.data);
+  return parseXml(res.data, { lenient: true });
 };
 
 // Pull the first Sitemap: directive out of robots.txt, if any

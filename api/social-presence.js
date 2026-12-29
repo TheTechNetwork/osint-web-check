@@ -1,5 +1,5 @@
 import dns from 'dns/promises';
-import * as cheerio from 'cheerio';
+import { load } from './_common/html.js';
 import middleware from './_common/middleware.js';
 import { httpGet, isBotCheck, BOT_CHECK_ERROR, APP_UA } from './_common/http.js';
 import { upstreamError } from './_common/upstream.js';
@@ -34,7 +34,7 @@ const onlyPathSegment = (url) => {
 
 // Read the profile metadata X publishes to plain HTTP clients
 const parseXProfile = (html, handle) => {
-  const $ = cheerio.load(html);
+  const $ = load(html);
   if ($('meta[property="og:type"]').attr('content') !== 'profile') return null;
   const title = $('meta[property="og:title"]').attr('content') || '';
   const canonical = $('meta[itemprop="url"]').first().attr('content')?.split('/').pop();
@@ -231,7 +231,7 @@ const sameAsUrls = ($) => {
   };
   $('script[type="application/ld+json"]').each((_, el) => {
     try {
-      walk(JSON.parse($(el).contents().text()));
+      walk(JSON.parse($(el).text()));
     } catch {
       log.debug('Skipping malformed JSON-LD block');
     }
@@ -312,7 +312,7 @@ const socialPresenceHandler = async (url) => {
   if (isBotCheck(response)) return BOT_CHECK_ERROR;
 
   try {
-    const discovered = discover(cheerio.load(response.data));
+    const discovered = discover(load(response.data));
     // A Bluesky handle can be the domain itself, so that is always worth trying
     const found = discovered.some((p) => p.network === 'bluesky')
       ? discovered

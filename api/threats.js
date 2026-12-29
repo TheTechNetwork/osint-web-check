@@ -1,4 +1,4 @@
-import xml2js from 'xml2js';
+import { parseXml } from './_common/xml.js';
 import middleware from './_common/middleware.js';
 import { APP_UA, httpGet, httpPost } from './_common/http.js';
 import { parseTarget } from './_common/parse-target.js';
@@ -50,7 +50,7 @@ const phishTank = async (url) => {
       headers: { 'User-Agent': 'phishtank/web-check' },
       timeout: 3000,
     });
-    const parsed = await xml2js.parseStringPromise(res.data, { explicitArray: false });
+    const parsed = parseXml(res.data, { explicitArray: false });
     return parsed.response.results;
   } catch (error) {
     return upstreamError(error, 'PhishTank');

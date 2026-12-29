@@ -1,15 +1,17 @@
 
 # Node and Debian versions
-ARG NODE_VERSION=22
-ARG DEBIAN_VERSION=bookworm
+ARG NODE_VERSION=26
+ARG DEBIAN_VERSION=trixie
 
 FROM node:${NODE_VERSION}-${DEBIAN_VERSION} AS deps
 
 WORKDIR /app
 
 # Skip Chromium until the final stage
-ENV PUPPETEER_SKIP_DOWNLOAD='true' \
-    NODE_CHROMIUM_SKIP_INSTALL='true'
+ENV PUPPETEER_SKIP_DOWNLOAD='true'
+
+# The Node image no longer comes with Yarn
+RUN npm install --global yarn@1.22.22
 
 COPY package.json yarn.lock ./
 
@@ -26,7 +28,9 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 WORKDIR /app
 
 # The build needs no browser either
-ENV PUPPETEER_SKIP_DOWNLOAD='true' NODE_CHROMIUM_SKIP_INSTALL='true'
+ENV PUPPETEER_SKIP_DOWNLOAD='true'
+
+RUN npm install --global yarn@1.22.22
 
 COPY package.json yarn.lock ./
 
