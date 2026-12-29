@@ -2304,12 +2304,12 @@
     color "^5.0.2"
     text-hex "1.0.x"
 
-"@sparticuz/chromium@^158.0.1":
-  version "158.0.1"
-  resolved "https://registry.yarnpkg.com/@sparticuz/chromium/-/chromium-158.0.1.tgz#8b870947c4407699d60b884236adcbe1ae1006d7"
-  integrity sha512-Dke+49EVhHZTFiaNV65V7+U0WCQMvQp1cDSs14zy5lSPu5hQgkv0Z13L9JOCfTKMGImHEhN9R/BlOugLE+G5Vw==
+"@sparticuz/chromium@148.0.0":
+  version "148.0.0"
+  resolved "https://registry.yarnpkg.com/@sparticuz/chromium/-/chromium-148.0.0.tgz#df1b1b21703ec431ada5dab147e286271d0b2d01"
+  integrity sha512-na5beDSZkrlcEWEMt+eHu4Xe+MLUgCtHBjHaXGsNaQu5tJWwXE+McxAcMtyumEM/JzXrxGpkO5vAPD9TWhil3g==
   dependencies:
-    modern-tar "^0.8.7"
+    tar-fs "^3.1.2"
 
 "@standard-schema/spec@^1.0.0":
   version "1.1.0"
@@ -6118,7 +6118,7 @@ mitt@^3.0.1:
   resolved "https://registry.yarnpkg.com/mitt/-/mitt-3.0.1.tgz#ea36cf0cc30403601ae074c8f77b7092cdab36d1"
   integrity sha512-vKivATfr97l2/QBCYAkXYDbrIWPM2IIKEl7YPhjCvKlG3kE2gm+uBo6nEXK3M5/Ffh/FLpKExzOQ3JJoJGFKBw==
 
-modern-tar@^0.8.7, modern-tar@~0.8.5:
+modern-tar@~0.8.5:
   version "0.8.7"
   resolved "https://registry.yarnpkg.com/modern-tar/-/modern-tar-0.8.7.tgz#17851bd0bd3999c1a41ac1625e98ac8faef5ff6e"
   integrity sha512-q17gyzLiCw2wf/Rcl5c3EA5ynB2hOHb5+qMpbaILOQBaTiBx9bumfXC5sMk0wQrVoLtlBhW77dJTnLArlczsGg==
@@ -7960,7 +7960,7 @@ tagged-tag@^1.0.0:
   resolved "https://registry.yarnpkg.com/tagged-tag/-/tagged-tag-1.0.0.tgz#a0b5917c2864cba54841495abfa3f6b13edcf4d6"
   integrity sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==
 
-tar-fs@^3.1.1:
+tar-fs@^3.1.1, tar-fs@^3.1.2:
   version "3.1.5"
   resolved "https://registry.yarnpkg.com/tar-fs/-/tar-fs-3.1.5.tgz#486a151e20847503d1d4ea8e4139f4e9b18afe26"
   integrity sha512-EoQlWbm5TU2glM7XgYARTBHKSdT7uDhvTgFxA/W5zMwUWntlCmQ8PiciH0zfwKrdw/jhWbnxf8HliJPNBtR3wg==
