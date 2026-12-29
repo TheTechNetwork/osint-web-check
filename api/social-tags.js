@@ -1,4 +1,4 @@
-import * as cheerio from 'cheerio';
+import { load } from './_common/html.js';
 import middleware from './_common/middleware.js';
 import { httpGet, isBotCheck, BOT_CHECK_ERROR } from './_common/http.js';
 import { upstreamError } from './_common/upstream.js';
@@ -13,7 +13,7 @@ const socialTagsHandler = async (url) => {
   }
   if (isBotCheck(response)) return BOT_CHECK_ERROR;
   try {
-    const $ = cheerio.load(response.data);
+    const $ = load(response.data);
 
     const metadata = {
       // Basic meta tags

@@ -1,4 +1,4 @@
-import * as cheerio from 'cheerio';
+import { load } from './_common/html.js';
 import middleware from './_common/middleware.js';
 import { httpGet, isBotCheck, BOT_CHECK_ERROR } from './_common/http.js';
 import { upstreamError } from './_common/upstream.js';
@@ -124,7 +124,7 @@ const mixedContentHandler = async (url) => {
   if (!/html/i.test(response.headers['content-type'] ?? 'html')) {
     return { skipped: 'Page is not HTML, so has no resources to check' };
   }
-  const $ = cheerio.load(response.data);
+  const $ = load(response.data);
   const page = new URL(response.url || url);
   const base = URL.parse($('base[href]').attr('href') || '', page) || page;
   return {

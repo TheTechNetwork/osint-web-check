@@ -1,4 +1,4 @@
-import * as cheerio from 'cheerio';
+import { load } from './_common/html.js';
 import urlLib from 'url';
 import middleware from './_common/middleware.js';
 import { httpGet, isBotCheck, BOT_CHECK_ERROR } from './_common/http.js';
@@ -13,7 +13,7 @@ const linkedPagesHandler = async (url) => {
   }
   if (isBotCheck(response)) return BOT_CHECK_ERROR;
   const html = response.data;
-  const $ = cheerio.load(html);
+  const $ = load(html);
   const internalLinksMap = new Map();
   const externalLinksMap = new Map();
 
